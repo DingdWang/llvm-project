@@ -87,7 +87,8 @@ void MCAsmInfoELF::printSwitchToSection(const MCSection &Section,
   printName(OS, Sec.getName());
 
   // Handle the weird solaris syntax if desired.
-  if (usesSunStyleELFSectionSwitchSyntax() && !(Sec.Flags & ELF::SHF_MERGE)) {
+  if (usesSunStyleELFSectionSwitchSyntax() && !(Sec.Flags & ELF::SHF_MERGE) &&
+      Sec.Type != ELF::SHT_LLVM_ODRTAB) {
     if (Sec.Flags & ELF::SHF_ALLOC)
       OS << ",#alloc";
     if (Sec.Flags & ELF::SHF_EXECINSTR)
@@ -103,53 +104,57 @@ void MCAsmInfoELF::printSwitchToSection(const MCSection &Section,
   }
 
   OS << ",\"";
-  if (Sec.Flags & ELF::SHF_ALLOC)
-    OS << 'a';
-  if (Sec.Flags & ELF::SHF_EXCLUDE)
-    OS << 'e';
-  if (Sec.Flags & ELF::SHF_EXECINSTR)
-    OS << 'x';
-  if (Sec.Flags & ELF::SHF_WRITE)
-    OS << 'w';
-  if (Sec.Flags & ELF::SHF_MERGE)
-    OS << 'M';
-  if (Sec.Flags & ELF::SHF_STRINGS)
-    OS << 'S';
-  if (Sec.Flags & ELF::SHF_TLS)
-    OS << 'T';
-  if (Sec.Flags & ELF::SHF_LINK_ORDER)
-    OS << 'o';
-  if (Sec.Flags & ELF::SHF_GROUP)
-    OS << 'G';
-  if (Sec.Flags & ELF::SHF_GNU_RETAIN)
-    OS << 'R';
-
-  // If there are os-specific flags, print them.
-  if (T.isOSSolaris())
-    if (Sec.Flags & ELF::SHF_SUNW_NODISCARD)
+  if (Sec.Type == ELF::SHT_LLVM_ODRTAB) {
+    // ODR role/mode flags and SHF_COMPRESSED have no assembly flag letters.
+    OS << "0x" << Twine::utohexstr(Sec.Flags);
+  } else {
+    if (Sec.Flags & ELF::SHF_ALLOC)
+      OS << 'a';
+    if (Sec.Flags & ELF::SHF_EXCLUDE)
+      OS << 'e';
+    if (Sec.Flags & ELF::SHF_EXECINSTR)
+      OS << 'x';
+    if (Sec.Flags & ELF::SHF_WRITE)
+      OS << 'w';
+    if (Sec.Flags & ELF::SHF_MERGE)
+      OS << 'M';
+    if (Sec.Flags & ELF::SHF_STRINGS)
+      OS << 'S';
+    if (Sec.Flags & ELF::SHF_TLS)
+      OS << 'T';
+    if (Sec.Flags & ELF::SHF_LINK_ORDER)
+      OS << 'o';
+    if (Sec.Flags & ELF::SHF_GROUP)
+      OS << 'G';
+    if (Sec.Flags & ELF::SHF_GNU_RETAIN)
       OS << 'R';
 
-  // If there are tarSec.get-specific flags, print them.
-  Triple::ArchType Arch = T.getArch();
-  if (Arch == Triple::xcore) {
-    if (Sec.Flags & ELF::XCORE_SHF_CP_SECTION)
-      OS << 'c';
-    if (Sec.Flags & ELF::XCORE_SHF_DP_SECTION)
-      OS << 'd';
-  } else if (T.isARM() || T.isThumb()) {
-    if (Sec.Flags & ELF::SHF_ARM_PURECODE)
-      OS << 'y';
-  } else if (T.isAArch64()) {
-    if (Sec.Flags & ELF::SHF_AARCH64_PURECODE)
-      OS << 'y';
-  } else if (Arch == Triple::hexagon) {
-    if (Sec.Flags & ELF::SHF_HEX_GPREL)
-      OS << 's';
-  } else if (Arch == Triple::x86_64) {
-    if (Sec.Flags & ELF::SHF_X86_64_LARGE)
-      OS << 'l';
-  }
+    // If there are os-specific flags, print them.
+    if (T.isOSSolaris())
+      if (Sec.Flags & ELF::SHF_SUNW_NODISCARD)
+        OS << 'R';
 
+    // If there are target-specific flags, print them.
+    Triple::ArchType Arch = T.getArch();
+    if (Arch == Triple::xcore) {
+      if (Sec.Flags & ELF::XCORE_SHF_CP_SECTION)
+        OS << 'c';
+      if (Sec.Flags & ELF::XCORE_SHF_DP_SECTION)
+        OS << 'd';
+    } else if (T.isARM() || T.isThumb()) {
+      if (Sec.Flags & ELF::SHF_ARM_PURECODE)
+        OS << 'y';
+    } else if (T.isAArch64()) {
+      if (Sec.Flags & ELF::SHF_AARCH64_PURECODE)
+        OS << 'y';
+    } else if (Arch == Triple::hexagon) {
+      if (Sec.Flags & ELF::SHF_HEX_GPREL)
+        OS << 's';
+    } else if (Arch == Triple::x86_64) {
+      if (Sec.Flags & ELF::SHF_X86_64_LARGE)
+        OS << 'l';
+    }
+  }
   OS << '"';
 
   OS << ',';
@@ -179,7 +184,7 @@ void MCAsmInfoELF::printSwitchToSection(const MCSection &Section,
     // any standard symbolic representation of the flag.
     OS << "0x7000001e";
   else if (Sec.Type == ELF::SHT_LLVM_ODRTAB)
-    OS << "llvm_odrtab";
+    OS << "0x6fff4c00";
   else if (Sec.Type == ELF::SHT_LLVM_LINKER_OPTIONS)
     OS << "llvm_linker_options";
   else if (Sec.Type == ELF::SHT_LLVM_CALL_GRAPH_PROFILE)
