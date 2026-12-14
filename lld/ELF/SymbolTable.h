@@ -26,6 +26,12 @@ struct ArmCmseEntryFunction {
   Symbol *sym;
 };
 
+struct OdrDefinition {
+  uint32_t sourceFileId;
+  uint32_t line;
+  const InputFile *objectFile;
+};
+
 // SymbolTable is a bucket of all known symbols, including defined,
 // undefined, or lazy symbols (the last one is symbols in archive
 // files whose archive members are not yet loaded).
@@ -82,8 +88,18 @@ public:
   llvm::StringMap<bool> inCMSEOutImpLib;
 
   using OdrHashBuckets = llvm::SmallDenseMap<
-      unsigned, llvm::SmallVector<std::pair<std::string, std::string>, 1>, 2>;
+      unsigned, llvm::SmallVector<OdrDefinition, 1>, 2>;
   llvm::StringMap<std::array<OdrHashBuckets, 2>> odrTab;
+
+  uint32_t internOdrSourceFile(StringRef name) {
+    auto [it, inserted] =
+        odrSourceFileIds.try_emplace(name, odrSourceFiles.size());
+    if (inserted)
+      odrSourceFiles.push_back(it->getKey());
+    return it->second;
+  }
+
+  StringRef getOdrSourceFile(uint32_t id) const { return odrSourceFiles[id]; }
 
 private:
   SmallVector<Symbol *, 0> findByVersion(SymbolVersion ver);
@@ -92,6 +108,10 @@ private:
   bool assignExactVersion(SymbolVersion ver, uint16_t versionId);
 
   Ctx &ctx;
+
+  // StringMap owns the filenames; references remain stable when it rehashes.
+  llvm::StringMap<uint32_t> odrSourceFileIds;
+  SmallVector<StringRef, 0> odrSourceFiles;
 
   // Global symbols and a map from symbol name to the index. The order is not
   // defined. We can use an arbitrary order, but it has to be deterministic even
