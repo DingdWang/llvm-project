@@ -121,6 +121,9 @@ Ordinary functions use `MangleContext::mangleName` as their checking identity,
 which can differ from the IR symbol name for C linkage. Function templates use
 a USR and the owning primary module, when present. Associated constraints and
 the identities of referenced concepts distinguish constrained overloads.
+Use PCMs for named module interfaces. If a plain PCH records that a declaration
+had an owner but loses its module ID, that definition is omitted from CHECK.
+Ordinary header PCHs with unowned declarations remain eligible.
 Multiversion definitions sharing one checking identity retain the first record;
 changes confined to later variants can go undetected. Rebuild full-check inputs
 and regenerate affected whitelist entries when checking identities change.

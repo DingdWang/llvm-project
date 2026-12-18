@@ -105,7 +105,8 @@ public:
   bool VisitConceptSpecializationExpr(ConceptSpecializationExpr *E) {
     const ConceptDecl *CD = E->getConceptDecl();
     SmallString<128> USR;
-    if (index::generateUSRForDecl(CD, USR))
+    if (CD->getASTContext().hasLostModuleOwnership(CD) ||
+        index::generateUSRForDecl(CD, USR))
       return false;
     OS << "@concept=" << USR.size() << ':' << USR;
     if (const Module *M = CD->getOwningModuleForLinkage()) {
@@ -8152,7 +8153,7 @@ void CodeGenModule::collectOdrDeclaration(Decl *D) {
   auto *ND = dyn_cast<NamedDecl>(D);
   SourceManager &SM = Context.getSourceManager();
   if (!ND || !ND->isExternallyVisible() ||
-      SM.isInSystemHeader(D->getLocation()))
+      SM.isInSystemHeader(D->getLocation()) || Context.hasLostModuleOwnership(D))
     return;
 
   std::string NameStr;

@@ -188,6 +188,12 @@ with tempfile.TemporaryDirectory() as directory:
     assert original.keys() == changed.keys()
     assert sum(original[k] != changed[k] for k in original) == 1
 
+    # An ordinary header PCH retains the real overload conflict.
+    for text, expected in [(concepts + a + b, original), (changed_source, changed)]:
+        probe.write_text(text)
+        load = load_ast(probe, "-emit-pch")
+        assert table(compile_ir(full_flags + load, input_source=consumer), full_name) == expected
+
     # A partial specialization cannot displace the primary template.
     forward = "template<class T> struct Box;\n"
     primary_box = "template<class T> struct Box {int x = 1;};\n"
@@ -216,6 +222,10 @@ with tempfile.TemporaryDirectory() as directory:
     load = load_ast(module_source, "-emit-module-interface")
     for flags, name in modes:
         assert table(compile_ir(flags + load, input_source=consumer), name) == records[name]
+    # Plain PCH lost the module ID; do not publish unqualified identities.
+    load = load_ast(module_source, "-emit-pch")
+    for flags, name in modes:
+        assert not table(compile_ir(flags + load, input_source=consumer), name)
 
     # Partitions share their primary module; unrelated modules do not.
     for module in ["Left:A", "Left:B", "Right"]:
