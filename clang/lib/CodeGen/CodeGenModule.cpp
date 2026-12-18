@@ -8220,6 +8220,12 @@ void CodeGenModule::collectOdrDeclaration(Decl *D) {
     if (!RD->isThisDeclarationADefinition() ||
         (!CodeGenOpts.OdrCheck && RD->isTemplated()))
       return;
+    // AddCXXRecordDecl skips structures inside class template specializations.
+    // Such a record must not take the primary template's checking identity.
+    if (CodeGenOpts.OdrCheck)
+      for (const DeclContext *DC = RD; DC; DC = DC->getParent())
+        if (isa<ClassTemplateSpecializationDecl>(DC))
+          return;
     getCXXABI().getMangleContext().mangleCanonicalTypeName(
         Context.getCanonicalTagType(RD), Name);
   } else if (auto *ED = dyn_cast<EnumDecl>(D)) {

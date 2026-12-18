@@ -188,6 +188,16 @@ with tempfile.TemporaryDirectory() as directory:
     assert original.keys() == changed.keys()
     assert sum(original[k] != changed[k] for k in original) == 1
 
+    # A partial specialization cannot displace the primary template.
+    forward = "template<class T> struct Box;\n"
+    primary_box = "template<class T> struct Box {int x = 1;};\n"
+    partial = "template<class T> requires (sizeof(T)==1) struct Box<T> {};\n"
+    baseline = check_table(forward + primary_box + partial)
+    assert len(baseline) == 1
+    assert check_table(forward + partial + primary_box) == baseline
+    updated = check_table(forward + partial + primary_box.replace("= 1", "= 2"))
+    assert baseline.keys() == updated.keys() and baseline != updated
+
     module_source = directory / "interface.cpp"
     module_source.write_text(
         "export module OdrExport;\n"

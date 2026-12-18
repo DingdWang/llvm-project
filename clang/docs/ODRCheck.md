@@ -169,9 +169,9 @@ the original module remains responsible for emitting that table.
   class or function template definitions; differences arising only in
   instantiated bodies or call-site default argument state are outside this
   comparison.
-- Class template specializations can have table entries even when their
-  structural hash inputs were skipped. Such entries do not establish structural
-  equivalence.
+- Full checking omits record definitions whose structure the native hash skips
+  inside class template specializations. They cannot displace the primary
+  template's record.
 - TypeLayout enum hashing excludes enumerator declarations, so differences
   confined to enumerator values are not detected.
 - Virtual-function behavior, packing, alignment, and other ABI attributes need
