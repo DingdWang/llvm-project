@@ -93,6 +93,29 @@ using namespace clang;
 using namespace CodeGen;
 
 namespace {
+// ODRHash profiles a concept reference by name. Also record which declaration
+// was selected: A::C and B::C can constrain distinct overloads of the same
+// function template. Use its USR so namespace aliases keep the same identity.
+class OdrConstraintConcepts : public RecursiveASTVisitor<OdrConstraintConcepts> {
+  llvm::raw_ostream &OS;
+
+public:
+  explicit OdrConstraintConcepts(llvm::raw_ostream &OS) : OS(OS) {}
+
+  bool VisitConceptSpecializationExpr(ConceptSpecializationExpr *E) {
+    const ConceptDecl *CD = E->getConceptDecl();
+    SmallString<128> USR;
+    if (index::generateUSRForDecl(CD, USR))
+      return false;
+    OS << "@concept=" << USR.size() << ':' << USR;
+    if (const Module *M = CD->getOwningModuleForLinkage()) {
+      StringRef Mod = M->getPrimaryModuleInterfaceName();
+      OS << "@owner=" << Mod.size() << ':' << Mod;
+    }
+    return true;
+  }
+};
+
 unsigned computeOdrTabHash(const Decl *D) {
   ODRHash Hash;
 
@@ -8164,6 +8187,21 @@ void CodeGenModule::collectOdrDeclaration(Decl *D) {
       if (index::generateUSRForDecl(Identity, USR))
         return;
       Name << USR;
+      SmallVector<AssociatedConstraint, 2> Constraints;
+      if (FTD)
+        FTD->getAssociatedConstraints(Constraints);
+      else
+        FD->getAssociatedConstraints(Constraints);
+      if (!Constraints.empty()) {
+        ODRHash Hash;
+        for (const auto &C : Constraints)
+          Hash.AddStmt(C.ConstraintExpr);
+        Name << "@constraints=" << Hash.CalculateHash();
+        OdrConstraintConcepts Concepts(Name);
+        for (const auto &C : Constraints)
+          if (!Concepts.TraverseStmt(const_cast<Expr *>(C.ConstraintExpr)))
+            return;
+      }
       if (const Module *M = Identity->getOwningModuleForLinkage())
         Name << "@module=" << M->getPrimaryModuleInterfaceName();
     } else {

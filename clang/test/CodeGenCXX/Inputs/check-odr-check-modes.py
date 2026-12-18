@@ -174,6 +174,20 @@ with tempfile.TemporaryDirectory() as directory:
     assert table(compile_ir(full_flags + load, input_source=consumer), full_name) == full
     assert table(compile_ir(type_flags + load, input_source=consumer), "llvm.odrtab") == types
 
+    # Hashing only the concept name conflates A::C and B::C.
+    concepts = ("namespace A {template<class T> concept C = sizeof(T)==4;}\n"
+                "namespace B {template<class T> concept C = sizeof(T)==8;}\n")
+    a = "template<class T> requires A::C<T> int pick(T) {return 1;}\n"
+    b = "template<class T> requires B::C<T> int pick(T) {return 2;}\n"
+    assert len(check_table(a.replace("A::C<T>", "(sizeof(T)==4)") +
+                           b.replace("B::C<T>", "(sizeof(T)==8)"))) == 2
+    original = check_table(concepts + a + b)
+    assert len(original) == 2 and check_table(concepts + b + a) == original
+    changed_source = concepts + a + b.replace("return 2", "return 3")
+    changed = check_table(changed_source)
+    assert original.keys() == changed.keys()
+    assert sum(original[k] != changed[k] for k in original) == 1
+
     module_source = directory / "interface.cpp"
     module_source.write_text(
         "export module OdrExport;\n"
