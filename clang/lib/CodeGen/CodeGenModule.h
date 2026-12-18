@@ -712,6 +712,7 @@ private:
   std::pair<std::unique_ptr<CodeGenFunction>, const TopLevelStmtDecl *>
       GlobalTopLevelStmtBlockInFlight;
   llvm::StringMap<std::tuple<StringRef, unsigned, unsigned, StringRef>> OdrTab;
+  void collectOdrDeclaration(Decl *D);
 
   llvm::DenseMap<GlobalDecl, uint16_t> PtrAuthDiscriminatorHashes;
 

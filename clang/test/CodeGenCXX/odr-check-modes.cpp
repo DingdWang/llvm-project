@@ -52,6 +52,24 @@ enum OdrEnum : int {
 #endif
 };
 
+#ifdef NESTED_ENUM_CHANGE
+#define ENUM_VALUE 2
+#else
+#define ENUM_VALUE 1
+#endif
+typedef enum { TypeValue = ENUM_VALUE } EnumAlias;
+struct Holder {
+  enum { MemberValue = ENUM_VALUE };
+  template <class T> friend int hidden(Holder, T) { return ENUM_VALUE; }
+  enum Kind { Value = ENUM_VALUE };
+};
+#undef ENUM_VALUE
+
+#ifdef DELETED_INLINE_CHANGE
+inline
+#endif
+int deleted_function() = delete;
+
 inline int odr_function() {
 #ifdef FUNCTION_CHANGE
   return 2;
@@ -69,6 +87,37 @@ template <class T> struct OdrTemplate {
 #endif
   }
 };
+
+// Check primary source definitions even when they do not generate IR.
+template <class T> int odr_primary(T) {
+#ifdef FUNCTION_CHANGE
+  return 2;
+#else
+  return 1;
+#endif
+}
+template <int N> int odr_primary() { return N; }
+
+#if __cplusplus >= 202002L
+consteval int odr_immediate() {
+#ifdef FUNCTION_CHANGE
+  return 2;
+#else
+  return 1;
+#endif
+}
+#endif
+
+template <class T> struct OdrOutOfLine {
+  int method(int value = 1);
+};
+template <class T> int OdrOutOfLine<T>::method(int value) {
+#ifdef FUNCTION_CHANGE
+  return value + 2;
+#else
+  return value + 1;
+#endif
+}
 
 #ifdef MACRO_ROOT_CHANGE
 #define ODR_MACRO_INIT (2)
@@ -152,5 +201,9 @@ int use() {
   OdrRecord record;
   OdrMacroRecord macro;
   return record.method() + odr_function() + OdrTemplate<int>().method() +
+         OdrOutOfLine<int>().method() +
+#if __cplusplus >= 202002L
+         odr_immediate() +
+#endif
          macro.root + macro.nested + macro.reference + odr_macro_function();
 }

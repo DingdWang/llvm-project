@@ -10,9 +10,9 @@
 // RUN: %clang_cc1 -triple x86_64-unknown-linux-gnu -std=c++17 -fodr-check -DDEFAULT=1 -emit-llvm %t/default.cpp -o %t/default-changed.ll
 // RUN: %python %S/Inputs/check-odr-function-hash-state.py %t/text.ll %t/pch.ll %t/changed.ll %t/early.ll %t/late.ll %t/explicit.ll %t/default.ll %t/default-changed.ll
 
-// PCH serialization hashes the explicit instantiation declaration before its
-// body is instantiated. The checker must hash the completed definition, while
-// still detecting a genuine body change.
+// Member function-template instantiations are compared through their primary
+// class or function template definition. PCH serialization retains those
+// native hashes, while genuine body and default-argument changes are detected.
 
 //--- cache.h
 #ifndef DELTA
@@ -36,8 +36,8 @@ struct Owner {
 };
 
 // Instantiating before the out-of-line definition is seen gives the
-// specialization the in-class declaration's lexical context. The template
-// definition is out of line in both variants and is outside native coverage.
+// specialization the in-class declaration's lexical context. The primary
+// out-of-line member template is collected with the same hash in both cases.
 #ifdef EARLY
 void first_call() { Owner::run<int>(nullptr); }
 #endif

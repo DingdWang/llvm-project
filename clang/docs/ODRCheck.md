@@ -5,8 +5,8 @@ to diagnose conflicting definitions across translation units.
 
 | Compiler option | Hash policy | Collected definitions |
 | --- | --- | --- |
-| `-fodr-type-check` | `TypeLayout` | Externally visible C++ records and named enums |
-| `-fodr-check` | `FullDefinition` | The same types plus externally visible function definitions |
+| `-fodr-type-check` | `TypeLayout` | Externally visible C++ records and enums with a tag, a typedef name for linkage, or an enclosing class |
+| `-fodr-check` | `FullDefinition` | The same types plus externally visible function definitions, including primary templates |
 
 If both options are supplied, full checking takes precedence. Without either
 option Clang does not generate a checker table. Existing module/PCH ODR hashing
@@ -81,9 +81,12 @@ standard output without closing it.
 ## TypeLayout comparison
 
 The type collection path records complete, externally visible C++ record
-definitions and named enum definitions outside system headers. It records the
-first entry when CodeGen encounters the same mangled name repeatedly in one
-translation unit. Types in anonymous namespaces are excluded.
+definitions and eligible enum definitions outside system headers through a shared
+AST traversal of source and PCH declarations, including nested enums.
+Primary class templates are collected only in full mode.
+The checker records the first entry when the same mangled name is
+visited repeatedly in one translation unit. Types in anonymous namespaces are
+excluded.
 
 TypeLayout hashing canonicalizes all nonempty `AddQualType` inputs, allowing
 equivalent typedef and type-alias spellings to compare equally. This is new
@@ -108,26 +111,18 @@ by existing module/PCH consumers.
 
 ## Full comparison and mixed modes
 
-Full mode reuses `CXXRecordDecl` and `EnumDecl` native ODR caches. Function
-fingerprints preserve the native template-origin selection but are recomputed
-from completed definitions, avoiding hashes cached before a function body was
-available. Unsupported function specializations are excluded. For member
-function templates, the template definition's lexical context is also checked
-so an early instantiation does not make an out-of-line definition look inline.
-Supported inline member function-template instantiations use the template
-definition, matching native class comparison and avoiding call-site-dependent
-default argument state.
-It compares the AST information selected by the existing full policy,
-including method bodies, static members and enumerators. The name does not imply
-complete coverage of all C++ ODR rules or all AST declaration kinds.
+Full mode uses the native ODR hash caches for functions, records and enums.
+It compares in-class methods through the class definition. Independent function
+records require a body; methods must also have a file lexical context. Unused
+primary templates and immediate functions can participate without an IR symbol.
+The link-time checker is independent of `-fskip-odr-check-in-gmf`.
 
-Function checker identities are produced by `MangleContext::mangleName`, not
-CodeGen's final IR-name selection. A C-linkage function's checker identity may
-therefore differ from its IR symbol name. Multiversion definitions sharing one
-checker identity retain the first visited definition's record; changes confined
-to later variants can go undetected. Rebuild full-check inputs and regenerate
-affected whitelist baselines when the function fingerprint policy changes or
-when switching from the earlier CodeGen-name prototype.
+Ordinary functions use `MangleContext::mangleName` as their checking identity,
+which can differ from the IR symbol name for C linkage. Function templates use
+a USR and the owning primary module, when present.
+Multiversion definitions sharing one checking identity retain the first record;
+changes confined to later variants can go undetected. Rebuild full-check inputs
+and regenerate affected whitelist entries when checking identities change.
 
 FullDefinition and TypeLayout fingerprints are stored and compared separately. A link
 containing accepted records in both modes emits one coverage warning, even if
@@ -137,8 +132,9 @@ Compile participating inputs consistently to obtain useful coverage.
 ## Metadata and LTO
 
 Clang records the checking identity, source file name, source line, 32-bit
-fingerprint and associated IR symbol (empty for types) in `llvm.odrtab`
-(TypeLayout) or `llvm.odrtab.full` (FullDefinition) named metadata.
+fingerprint and associated IR symbol (empty for types, templates and immediate
+functions) in `llvm.odrtab` (TypeLayout) or `llvm.odrtab.full`
+(FullDefinition) named metadata.
 The ELF backend groups entries by source file and emits `.llvm.odr` sections
 with type `SHT_LLVM_ODRTAB`:
 
@@ -168,8 +164,10 @@ the original module remains responsible for emitting that table.
 
 ## Coverage and compatibility limits
 
-- Inline member function-template instantiations use their template definitions;
-  differences arising only in instantiated bodies are outside this comparison.
+- Member function-template instantiations are compared through their primary
+  class or function template definitions; differences arising only in
+  instantiated bodies or call-site default argument state are outside this
+  comparison.
 - Class template specializations can have table entries even when their
   structural hash inputs were skipped. Such entries do not establish structural
   equivalence.

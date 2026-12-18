@@ -28,19 +28,32 @@ def table(ir):
 text, pch, changed, early, late, explicit, default, default_changed = map(
     read_ir, sys.argv[1:]
 )
-function = "_ZN8CacheBox6sampleIiEET_S1_"
-assert table(text)[function] == table(pch)[function], "PCH hash differs"
-assert table(text)[function] != table(changed)[function], "body change ignored"
+cache_box = "_ZTS8CacheBox"
+cache_method = "_ZN8CacheBox6sampleIiEET_S1_"
+assert cache_method not in table(text), "member specialization compared directly"
+assert table(text) == table(pch), "PCH hash differs"
+assert table(text)[cache_box] != table(changed)[cache_box], "body change ignored"
 
+owner = "_ZTS5Owner"
 method = "_ZN5Owner3runIiEEvPT_"
+owner_method = "c:@S@Owner@FT@>1#Trun#*t0.0#v#S"
 for ir in (early, late):
     assert re.search(r"^define\b[^\n]*@" + method + r"\(", ir, re.M), method
     records = table(ir)
-    assert "_ZTS5Owner" in records, "type checking lost"
-    assert method not in records, "unsupported out-of-line specialization"
+    assert owner in records, "type checking lost"
+    assert method not in records, "member specialization compared directly"
+    assert owner_method in records, "primary member template not collected"
+assert table(early)[owner_method] == table(late)[owner_method], (
+    "early/late template hash differs"
+)
 
-function = "_ZN10DefaultBox6sampleIlEEii"
-assert table(explicit)[function] == table(default)[function], "default use differs"
-assert table(explicit)[function] != table(default_changed)[function], (
+default_box = "_ZTS10DefaultBox"
+default_method = "_ZN10DefaultBox6sampleIlEEii"
+for ir in (explicit, default, default_changed):
+    assert default_method not in table(ir), "member specialization compared directly"
+assert table(explicit)[default_box] == table(default)[default_box], (
+    "default use differs"
+)
+assert table(explicit)[default_box] != table(default_changed)[default_box], (
     "default argument change ignored"
 )
