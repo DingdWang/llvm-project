@@ -754,6 +754,9 @@ enum ASTRecordTypes {
 
   /// Record code for the OpenMP 'requires' directives seen in the TU.
   OMP_REQUIRES_DECLS = 81,
+
+  /// 普通 PCH 中供链接 ODR 检查识别声明的模块归属。
+  PCH_ODR_DECL_MODULE = 82,
 };
 
 /// Record types used within a source manager block.

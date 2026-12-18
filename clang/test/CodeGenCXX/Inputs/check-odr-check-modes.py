@@ -9,7 +9,7 @@ compiler = sys.argv[1:-1]
 source = sys.argv[-1]
 
 
-def compile_source(flags, variant=None, standard="c++20", input_source=None):
+def compile_ir(flags, variant=None, standard="c++20", input_source=None):
     command = compiler + [
         "-triple", "x86_64-unknown-linux-gnu",
         "-std=" + standard, "-emit-llvm",
@@ -20,11 +20,7 @@ def compile_source(flags, variant=None, standard="c++20", input_source=None):
     result = subprocess.run(command, text=True, capture_output=True)
     if result.returncode:
         raise RuntimeError(result.stderr)
-    return result
-
-
-def compile_ir(flags, variant=None, standard="c++20", input_source=None):
-    return compile_source(flags, variant, standard, input_source).stdout
+    return result.stdout
 
 
 def table(ir, name):
@@ -222,14 +218,25 @@ with tempfile.TemporaryDirectory() as directory:
     load = load_ast(module_source, "-emit-module-interface")
     for flags, name in modes:
         assert table(compile_ir(flags + load, input_source=consumer), name) == records[name]
-    # Plain PCH lost the module ID; do not publish unqualified identities.
+    # 普通 PCH 保留模板比较键；不把已丢失 ABI 标识的类型当作全局类型。
     load = load_ast(module_source, "-emit-pch")
     for flags, name in modes:
-        assert not table(compile_ir(flags + load, input_source=consumer), name)
+        actual = table(compile_ir(flags + load, input_source=consumer), name)
+        assert actual == {k: v for k, v in records[name].items() if k != exported}
 
     # Partitions share their primary module; unrelated modules do not.
-    for module in ["Left:A", "Left:B", "Right"]:
-        records = check_table(f"export module {module};\n"
-                              "template<class T> int local(T) {return 1;}\n")
+    partition_records = []
+    for value, module in enumerate(["Left:A", "Left:B", "Right"]):
+        probe.write_text("module;\ntemplate<class T> int global(T) {return 0;}\n"
+                         f"export module {module};\n"
+                         "template<class T> concept C = sizeof(T) > 0;\n"
+                         f"template<C T> int local(T) {{return {value};}}\n")
+        load = load_ast(probe, "-emit-pch")
+        records = table(compile_ir(full_flags + load, input_source=consumer), full_name)
+        local, = records.keys() - {"c:@FT@>1#Tglobal#t0.0#I#"}
         owner = module.partition(":")[0]
-        assert records.keys() == {f"c:@FT@>1#Tlocal#t0.0#I#@module={owner}"}
+        assert len(records) == 2 and "@concept=" in local
+        assert local.endswith(f"@owner={len(owner)}:{owner}@module={owner}")
+        partition_records.append((local, records[local]))
+    (key_a, hash_a), (key_b, hash_b) = partition_records[:2]
+    assert key_a == key_b and hash_a != hash_b

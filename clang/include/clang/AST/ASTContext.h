@@ -962,16 +962,23 @@ public:
   }
 
 private:
-  // A PCH can retain the fact that a declaration had an owner without
-  // retaining the module ID. Keep this rare state off the common Decl layout.
-  llvm::DenseSet<const Decl *> DeclsWithLostModuleOwnership;
+  // 仅用于 checker：nullopt 表示原 owner 不可恢复，空名字表示全局模块。
+  llvm::DenseMap<GlobalDeclID, std::optional<StringRef>> PCHOdrOwners;
 
 public:
   void noteLostModuleOwnership(const Decl *D) {
-    DeclsWithLostModuleOwnership.insert(D);
+    PCHOdrOwners.try_emplace(D->getGlobalID(), std::nullopt);
+  }
+  StringRef getPCHOdrTemplateModule(const Decl *D) const {
+    if (!D->isFromASTFile())
+      return {};
+    return PCHOdrOwners.lookup(D->getGlobalID()).value_or(StringRef());
   }
   bool hasLostModuleOwnership(const Decl *D) const {
-    return D->isFromASTFile() && DeclsWithLostModuleOwnership.count(D);
+    if (!D->isFromASTFile())
+      return false;
+    auto It = PCHOdrOwners.find(D->getGlobalID());
+    return It != PCHOdrOwners.end() && !It->second;
   }
 
   /// Return the total memory used for various side tables.

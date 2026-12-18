@@ -3961,6 +3961,25 @@ llvm::Error ASTReader::ReadASTBlock(ModuleFile &F,
       break;
     }
 
+    case PCH_ODR_DECL_MODULE: {
+      if (Record.size() < 2 || Record.front() >= Record.size() - 1)
+        return llvm::createStringError(std::errc::illegal_byte_sequence,
+                                       "invalid PCH ODR module record");
+      unsigned I = 0;
+      std::string Name = ReadString(Record, I);
+      StringRef Owner = StringRef(Name).copy(ContextObj->getAllocator());
+      for (; I < Record.size(); ++I) {
+        uint64_t ID = Record[I];
+        if (ID < NUM_PREDEF_DECL_IDS ||
+            ID - NUM_PREDEF_DECL_IDS >= F.LocalNumDecls)
+          return llvm::createStringError(std::errc::illegal_byte_sequence,
+                                         "invalid PCH ODR declaration ID");
+        ContextObj->PCHOdrOwners.insert_or_assign(
+            getGlobalDeclID(F, LocalDeclID::get(*this, F, ID)), Owner);
+      }
+      break;
+    }
+
     case TU_UPDATE_LEXICAL: {
       DeclContext *TU = ContextObj->getTranslationUnitDecl();
       LexicalContents Contents(

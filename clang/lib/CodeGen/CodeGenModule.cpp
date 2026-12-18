@@ -93,6 +93,12 @@ using namespace clang;
 using namespace CodeGen;
 
 namespace {
+StringRef getOdrTemplateModule(const NamedDecl *D) {
+  if (const Module *M = D->getOwningModuleForLinkage())
+    return M->getPrimaryModuleInterfaceName();
+  return D->getASTContext().getPCHOdrTemplateModule(D);
+}
+
 // ODRHash profiles a concept reference by name. Also record which declaration
 // was selected: A::C and B::C can constrain distinct overloads of the same
 // function template. Use its USR so namespace aliases keep the same identity.
@@ -109,10 +115,8 @@ public:
         index::generateUSRForDecl(CD, USR))
       return false;
     OS << "@concept=" << USR.size() << ':' << USR;
-    if (const Module *M = CD->getOwningModuleForLinkage()) {
-      StringRef Mod = M->getPrimaryModuleInterfaceName();
+    if (StringRef Mod = getOdrTemplateModule(CD); !Mod.empty())
       OS << "@owner=" << Mod.size() << ':' << Mod;
-    }
     return true;
   }
 };
@@ -8203,8 +8207,8 @@ void CodeGenModule::collectOdrDeclaration(Decl *D) {
           if (!Concepts.TraverseStmt(const_cast<Expr *>(C.ConstraintExpr)))
             return;
       }
-      if (const Module *M = Identity->getOwningModuleForLinkage())
-        Name << "@module=" << M->getPrimaryModuleInterfaceName();
+      if (StringRef Mod = getOdrTemplateModule(Identity); !Mod.empty())
+        Name << "@module=" << Mod;
     } else {
       GlobalDecl GD;
       if (auto *CD = dyn_cast<CXXConstructorDecl>(FD))

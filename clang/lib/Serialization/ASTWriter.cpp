@@ -922,6 +922,7 @@ void ASTWriter::WriteBlockInfoBlock() {
   // AST Top-Level Block.
   BLOCK(AST_BLOCK);
   RECORD(SUBMODULE_METADATA);
+  RECORD(PCH_ODR_DECL_MODULE);
   RECORD(TYPE_OFFSET);
   RECORD(DECL_OFFSET);
   RECORD(IDENTIFIER_OFFSET);
@@ -6514,6 +6515,47 @@ void ASTWriter::WriteDeclAndTypes(ASTContext &Context) {
 
   // These things can only be done once we've written out decls and types.
   WriteTypeDeclOffsets();
+  // 普通 PCH 不保留本地命名模块的子模块表。单独保存模板比较键的归属，
+  // 以便不启用 checker 生成的 PCH 也能使用；不改变名字查找或 IR 符号。
+  if (const Module *Unit = Context.getCurrentNamedModule();
+      getLangOpts().CompilingPCH && !WritingModule && Unit &&
+      Unit->isNamedModuleUnit()) {
+    RecordData Named, Global;
+    for (const auto &[D, ID] : DeclIDs) {
+      if (D->isFromASTFile())
+        continue;
+      const FunctionDecl *FD = D->getAsFunction();
+      if (FD) {
+        if (!FD->doesThisDeclarationHaveABody() || FD->isLateTemplateParsed() ||
+            !FD->isExternallyVisible())
+          continue;
+      } else if (const auto *TD = dyn_cast<TagDecl>(D)) {
+        if (!isa<CXXRecordDecl, EnumDecl>(TD) || !TD->isCompleteDefinition() ||
+            !TD->isExternallyVisible())
+          continue;
+      } else if (!isa<ConceptDecl>(D)) {
+        continue;
+      }
+      const Module *Owner = D->getOwningModule();
+      if (!Owner || Owner->getTopLevelModule() != Unit)
+        continue;
+      if (!D->getOwningModuleForLinkage())
+        Global.push_back(ID.getRawValue());
+      else if (isa<ConceptDecl>(D) || (FD && FD->isTemplated()))
+        Named.push_back(ID.getRawValue());
+    }
+    auto Emit = [&](StringRef Name, RecordData &IDs) {
+      if (IDs.empty())
+        return;
+      llvm::sort(IDs);
+      RecordData Data;
+      AddString(Name, Data);
+      llvm::append_range(Data, IDs);
+      Stream.EmitRecord(PCH_ODR_DECL_MODULE, Data);
+    };
+    Emit(Unit->getPrimaryModuleInterfaceName(), Named);
+    Emit("", Global);
+  }
   if (!DeclUpdatesOffsetsRecord.empty())
     Stream.EmitRecord(DECL_UPDATE_OFFSETS, DeclUpdatesOffsetsRecord);
 
