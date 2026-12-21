@@ -35,7 +35,6 @@ UndefinedBehaviorSanitizer
 DataFlowSanitizer
 LeakSanitizer
 TypeSanitizer
-ODRCheck
 RealtimeSanitizer
 SanitizerCoverage
 SanitizerStats
